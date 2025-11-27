@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>📱 Мой Web-Мессенджер (Клиент)</title>
+    
+    <script src="https://cdn.socket.io/4.0.0/socket.io.min.js"></script>
+    
+    <style>
+        /* ГЛАВНОЕ ИЗМЕНЕНИЕ: Настройка body и html для полного экрана */
+        html, body {
+            height: 100%; 
+            margin: 0;
+            padding: 0;
+            overflow: hidden; 
+            -webkit-overflow-scrolling: touch; 
+        }
+
+        /* Общие стили */
+        body { 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
+            background-color: #f0f2f5; 
+            display: flex; 
+            justify-content: center;
+            align-items: flex-start;
+        }
+
+        .app-container { 
+            width: 100%; 
+            max-width: 420px; 
+            height: 100vh; 
+            background-color: white; 
+            box-shadow: 0 0 10px rgba(0, 0, 0, 0.1); 
+            display: flex; 
+            flex-direction: column; 
+            margin: auto; 
+        }
+
+        /* Хедер и Поиск */
+        .header { background-color: #075E54; color: white; padding: 15px; font-size: 1.2em; font-weight: bold; display: flex; align-items: center; flex-shrink: 0; }
+        
+        /* НОВОЕ: Стиль для строки поиска */
+        .search-bar { padding: 10px 15px; background-color: #f0f2f5; flex-shrink: 0; }
+        .search-bar input { width: 100%; padding: 10px; border: none; border-radius: 20px; outline: none; box-sizing: border-box; text-align: center; }
+
+        .new-group-button { padding: 12px; background-color: #e0e0e0; text-align: center; cursor: pointer; font-weight: bold; color: #075E54; border-top: 1px solid #ccc; font-size: 0.9em; flex-shrink: 0; }
+        
+        /* Список Чатов */
+        .chats-list { flex-grow: 1; overflow-y: auto; }
+        .chat-item { display: flex; padding: 12px 15px; border-bottom: 1px solid #eee; cursor: pointer; align-items: center; }
+        .chat-item:hover { background-color: #f7f7f7; }
+        .avatar { width: 45px; height: 45px; border-radius: 50%; background-color: #ccc; margin-right: 15px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; color: white; font-weight: bold; font-size: 1.1em; }
+        .chat-info { flex-grow: 1; overflow: hidden; }
+        .chat-info strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .chat-info small { color: #888; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; font-size: 0.9em; }
+        
+        /* Кнопка выхода */
+        .logout-button { 
+            padding: 12px; 
+            background-color: #d32f2f; 
+            color: white; 
+            text-align: center; 
+            cursor: pointer; 
+            font-weight: bold; 
+            border-top: 1px solid #ccc; 
+            font-size: 0.9em; 
+            flex-shrink: 0; 
+        }
+        
+        /* Экран Чата */
+        .chat-screen { 
+            display: none; 
+            flex-direction: column; 
+            flex-grow: 1; 
+            position: relative; 
+        }
+        .messages { 
+            flex-grow: 1; 
+            padding: 15px; 
+            overflow-y: auto; 
+            background-color: #e5ddd5; 
+            padding-bottom: 0; 
+        }
+        /* ПОЛЕ ВВОДА ВВЕРХУ */
+        .input-area { 
+            display: flex; 
+            padding: 8px; 
+            background-color: #f0f0f0; 
+            align-items: center; 
+            height: 54px; 
+            box-sizing: border-box; 
+            flex-shrink: 0; 
+        }
+        
+        .input-area button { background: none; border: none; font-size: 24px; color: #075E54; padding: 0 8px; cursor: pointer; outline: none; }
+        .input-area input[type="text"] { flex-grow: 1; padding: 10px; border: none; border-radius: 20px; margin: 0 8px; background-color: white; }
+        .back-button { margin-right: 10px; font-size: 20px; cursor: pointer; }
+
+        /* Стиль Сообщений */
+        .msg { padding: 8px 12px; margin: 5px 0; border-radius: 10px; max-width: 80%; word-wrap: break-word; }
+        .msg.sent { background-color: #DCF8C6; margin-left: auto; }
+        .msg.received { background-color: white; margin-right: auto; }
+        .msg a { color: #075E54; text-decoration: none; font-weight: bold; }
+        
+        /* Стили для встроенных изображений */
+        .msg img {
+            max-width: 100%;
+            max-height: 250px;
+            border-radius: 8px;
+            margin-top: 5px;
+            display: block;
+        }
+
+        /* Экраны */
+        .login-screen {
+            display: none; 
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            text-align: center;
+            padding: 20px;
+        }
+        .login-screen.active { 
+            display: flex;
+        }
+
+        #main-screen {
+            display: none;
+            flex-direction: column; 
+            flex-grow: 1;
+        }
+        #main-screen.active { 
+            display: flex;
+        }
+    </style>
+</head>
+<body>
+
+<div class="app-container">
+    
+    <div id="login-screen" class="login-screen">
+        <h2>Добро пожаловать! 👋</h2>
+        <p>Введите ваш никнейм для входа (требуется при каждом запуске)</p>
+        <input type="text" id="username-input" placeholder="Ваш уникальный ник (например, user_123)">
+        <button onclick="loginAndEnterFullscreen()">Войти / Зарегистрироваться</button>
+    </div>
+
+    <div id="main-screen">
+        <div class="header">Мой Мессенджер 💬</div>
+        
+        <div class="search-bar">
+            <input type="text" id="search-input" placeholder="🔍 Введите ник для поиска пользователя...">
+        </div>
+        
+        <div class="new-group-button">
+            ➕ Создать новую группу (Поиск и добавление пользователей по нику)
+        </div>
+        
+        <div class="chats-list">
+            
+            <div class="chat-item" onclick="openChat('Общий Чат', 'global_chat', '#4CAF50')">
+                <div class="avatar" style="background-color: #4CAF50;">О</div>
+                <div class="chat-info">
+                    <strong>Общий Чат 🌐 (Для всех пользователей)</strong>
+                    <small id="last-msg-global_chat">Нажмите для начала чата...</small>
+                </div>
+            </div>
+            
+        </div>
+        
+        <div class="logout-button" onclick="logoutAndExitFullscreen()">
+            ❌ Выйти из приложения
+        </div>
+    </div>
+    
+    <div id="chat-screen" class="chat-screen">
+        <div class="header">
+            <span class="back-button" onclick="showMain()">←</span> 
+            <span id="chat-name">Имя Чата</span>
+        </div>
+        
+        <div class="input-area" id="input-area">
+            <button id="attach-button" title="Прикрепить файл">📎</button>
+            <input type="text" id="message-input" placeholder="Введите сообщение...">
+            <button id="send-button" title="Отправить">▶️</button>
+        </div>
+
+        <div id="messages-window" class="messages">
+        </div>
+        
+    </div>
+
+</div>
+
+<script>
+    // --- НАСТРОЙКА ---
+    // ВАША ССЫЛКА НА RENDER
+    const SERVER_URL = 'https://chatai-tg4l.onrender.com/'; 
+    // МАКСИМАЛЬНЫЙ РАЗМЕР ФАЙЛА (5 МБ)
+    const MAX_FILE_SIZE = 5000000; 
+    // -----------------
+
+    const loginScreen = document.getElementById('login-screen');
+    const mainScreen = document.getElementById('main-screen');
+    const chatScreen = document.getElementById('chat-screen');
+    const chatName = document.getElementById('chat-name');
+    const messagesWindow = document.getElementById('messages-window');
+    const messageInput = document.getElementById('message-input');
+    const sendButton = document.getElementById('send-button');
+    const attachButton = document.getElementById('attach-button');
+    
+    let currentChatId = null;
+    let socket = null;
+    let currentUser = {}; 
+    
+    // --- ЛОГИКА АВТОРИЗАЦИИ ---
+    function loginUser() {
+        const username = document.getElementById('username-input').value.trim();
+        if (username.length < 3) {
+            alert("Никнейм должен быть не менее 3 символов!");
+            return false;
+        }
+        
+        currentUser = { id: Date.now().toString(), username: username };
+        
+        loginScreen.classList.remove('active');
+        mainScreen.classList.add('active'); 
+        
+        return true;
+    }
+
+    function loginAndEnterFullscreen() {
+        if (loginUser()) {
+            // enterFullscreen(); 
+        }
+    }
+
+    function logoutAndExitFullscreen() {
+        if (confirm("Вы действительно хотите выйти из приложения?")) {
+            // exitFullscreen(); 
+            window.location.reload(); 
+        }
+    }
+
+    function checkUser() {
+        loginScreen.classList.add('active'); 
+        mainScreen.classList.remove('active');
+    }
+
+    // --- ФУНКЦИИ ИНТЕРФЕЙСА И ОТПРАВКИ ФАЙЛОВ ---
+
+    function showChat(name) {
+        messagesWindow.innerHTML = '';
+        mainScreen.classList.remove('active');
+        chatScreen.style.display = 'flex'; 
+        chatName.textContent = name;
+        messagesWindow.scrollTop = messagesWindow.scrollHeight; 
+    }
+
+    function showMain() {
+        mainScreen.classList.add('active'); 
+        chatScreen.style.display = 'none'; 
+        currentChatId = null;
+        if (socket) socket.disconnect(); 
+    }
+
+    // Обновлено: Поддержка встроенного отображения изображений
+    function addMessage(data) {
+        const { text, senderId, senderUsername, fileData } = data;
+        const type = senderId === currentUser.id ? 'sent' : 'received';
+        
+        const msgDiv = document.createElement('div');
+        msgDiv.className = `msg ${type}`;
+        
+        if (type === 'received' && senderUsername) {
+            const nameSpan = document.createElement('span');
+            nameSpan.style.display = 'block';
+            nameSpan.style.fontWeight = 'bold';
+            nameSpan.style.fontSize = '0.8em';
+            nameSpan.style.color = '#333';
+            nameSpan.textContent = `${senderUsername}:`;
+            msgDiv.appendChild(nameSpan);
+        }
+
+        if (fileData && fileData.dataUrl) {
+            const isImage = fileData.fileType.startsWith('image/');
+            
+            if (isImage) {
+                // Если это изображение, отображаем его
+                const img = document.createElement('img');
+                img.src = fileData.dataUrl;
+                img.alt = fileData.fileName;
+                msgDiv.appendChild(img);
+
+            } else {
+                // Если это не изображение, отображаем как ссылку для скачивания
+                const downloadLink = document.createElement('a');
+                downloadLink.href = fileData.dataUrl;
+                downloadLink.download = fileData.fileName;
+                
+                const typeText = fileData.fileType.split('/').pop().toUpperCase() || 'ФАЙЛ';
+
+                downloadLink.textContent = `📎 ${fileData.fileName} (${typeText})`;
+                msgDiv.appendChild(downloadLink);
+            }
+            
+            // Добавление текстового сообщения
+            if (text) {
+                const textNode = document.createElement('span');
+                // Добавляем перенос строки, только если был файл/изображение
+                textNode.textContent = `${(isImage || !text) ? '\n' : ''}${text}`;
+                msgDiv.appendChild(textNode);
+            }
+            
+        } else {
+            msgDiv.textContent = text;
+        }
+
+        messagesWindow.appendChild(msgDiv);
+        messagesWindow.scrollTop = messagesWindow.scrollHeight;
+    }
+
+    // Обновлено: Проверка размера и чтение файла
+    function handleFileAttach() {
+        const fileInput = document.createElement('input');
+        fileInput.type = 'file';
+        fileInput.click();
+
+        fileInput.onchange = (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            if (file.size > MAX_FILE_SIZE) {
+                alert(`Файл "${file.name}" слишком большой. Максимальный размер: ${MAX_FILE_SIZE / 1000000} МБ.`);
+                return;
+            }
+
+            if (confirm(`Вы действительно хотите отправить файл "${file.name}" (${(file.size / 1024).toFixed(2)} KB)?`)) {
+                
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    const fileData = {
+                        fileName: file.name,
+                        fileType: file.type,
+                        dataUrl: event.target.result // Data URL (Base64)
+                    };
+                    
+                    sendMessage(null, fileData); 
+                };
+                
+                reader.readAsDataURL(file);
+            }
+        };
+    }
+    
+    // --- ЛОГИКА CHAT (SOCKET.IO) И СОХРАНЕНИЕ ---
+
+    function initSocketConnection() {
+        if (socket) socket.disconnect();
+        
+        try {
+            socket = io(SERVER_URL, {
+                query: { userId: currentUser.id }
+            });
+        } catch (e) {
+             console.error("Socket connection failed:", e);
+             alert("Не удалось подключиться к серверу. Проверьте статус Render.");
+             return;
+        }
+
+        socket.on('connect', () => {
+            socket.emit('joinChat', { chatId: currentChatId });
+            socket.emit('loadHistory', { chatId: currentChatId });
+        });
+        
+        socket.on('chatHistory', (history) => {
+             messagesWindow.innerHTML = '';
+             if (history && history.length > 0) {
+                 history.forEach(data => {
+                     addMessage(data);
+                 });
+                 messagesWindow.scrollTop = messagesWindow.scrollHeight;
+             }
+        });
+
+        socket.on('chatMessage', (data) => {
+            addMessage(data);
+            
+            const lastMsgElement = document.getElementById(`last-msg-${currentChatId}`);
+            if (lastMsgElement) {
+                const displayMsg = data.fileData ? `📎 ${data.fileData.fileName}` : data.text;
+                lastMsgElement.textContent = displayMsg.substring(0, 30) + '...';
+            }
+        });
+        
+        socket.on('disconnect', () => {
+             console.warn('Соединение с сервером потеряно.');
+        });
+        
+        socket.on('error', (err) => {
+            console.error(`Ошибка сервера: ${err}`);
+        });
+    }
+
+    function sendMessage(textOverride = null, fileData = {}) {
+        const text = textOverride === null ? messageInput.value.trim() : textOverride;
+        
+        if ((!text && !fileData.dataUrl) || !currentChatId || !socket || !socket.connected) {
+            if (!socket.connected) console.error("Соединение с сервером не активно.");
+            return;
+        }
+
+        const messageData = {
+            chatId: currentChatId,
+            senderId: currentUser.id,
+            senderUsername: currentUser.username,
+            text: text,
+            timestamp: Date.now(),
+            fileData: fileData.dataUrl ? fileData : undefined
+        };
+
+        socket.emit('sendMessage', messageData);
+        
+        messageInput.value = ''; 
+    }
+
+    // --- ОБРАБОТЧИКИ СОБЫТИЙ ---
+
+    function openChat(name, chatId, avatarColor) {
+        currentChatId = chatId;
+        showChat(name);
+        initSocketConnection();
+    }
+    
+    sendButton.addEventListener('click', () => sendMessage());
+
+    messageInput.addEventListener('keypress', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            sendMessage();
+        }
+    });
+
+    attachButton.addEventListener('click', handleFileAttach);
+
+    // --- ИНИЦИАЛИЗАЦИЯ ПРИ ЗАГРУЗКЕ СТРАНИЦЫ ---
+    window.onload = checkUser; 
+</script>
+
+</body>
+</html>
